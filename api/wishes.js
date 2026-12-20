@@ -39,8 +39,8 @@ module.exports = async function handler(req, res) {
   }
 
   const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY, RESEND_FROM, WISHES_TO_EMAIL } = process.env;
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !RESEND_API_KEY || !RESEND_FROM || !WISHES_TO_EMAIL) {
-    console.error("Wishes endpoint is missing required environment configuration.");
+  if (!RESEND_API_KEY || !RESEND_FROM || !WISHES_TO_EMAIL) {
+    console.error("Wishes endpoint is missing required Resend environment configuration.");
     return res.status(503).json({ error: "Wishes are not configured yet. Please try again later." });
   }
 
@@ -50,28 +50,6 @@ module.exports = async function handler(req, res) {
     message,
     invitation,
   };
-  let saved;
-  try {
-    saved = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/rest/v1/wishes`, {
-      method: "POST",
-      headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-        "Content-Type": "application/json",
-        Prefer: "return=minimal",
-      },
-      body: JSON.stringify(record),
-    });
-  } catch (error) {
-    console.error("Could not save a wish to Supabase.", error);
-    return res.status(502).json({ error: "Could not save your wish. Please try again later." });
-  }
-
-  if (!saved.ok) {
-    console.error("Supabase rejected a wish.", saved.status);
-    return res.status(502).json({ error: "Could not save your wish. Please try again later." });
-  }
-
   const emailText = [
     "A new wedding invitation wish was received.",
     `Invitation: ${invitation}`,
@@ -104,7 +82,29 @@ module.exports = async function handler(req, res) {
 
   if (!emailed.ok) {
     console.error("Resend rejected a wish notification.", emailed.status);
-    return res.status(502).json({ error: "Your wish was saved, but its email notification could not be sent." });
+    return res.status(502).json({ error: "Your wish could not be emailed. Please try again later." });
+  }
+
+  if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const saved = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/rest/v1/wishes`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+          "Content-Type": "application/json",
+          Prefer: "return=minimal",
+        },
+        body: JSON.stringify(record),
+      });
+      if (!saved.ok) {
+        console.error("Supabase rejected a wish.", saved.status);
+      }
+    } catch (error) {
+      console.error("Could not save a wish to Supabase; the email was sent.", error);
+    }
+  } else if (SUPABASE_URL || SUPABASE_SERVICE_ROLE_KEY) {
+    console.error("Supabase configuration is incomplete; the email was sent without saving the wish.");
   }
 
   return res.status(200).json({ message: "JazakAllah! Your wish has been sent." });
